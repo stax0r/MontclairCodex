@@ -497,26 +497,47 @@ export function renderPriceList() {
         return;
     }
 
-    const allIngredients = Object.entries(state.ingredients);
-    const ings = sortEntriesByName(allIngredients.filter(([, ingredient]) => (
+    const allIngredients = [
+        ...Object.entries(state.ingredients).map(([id, ingredient]) => ({
+            id,
+            name: String(ingredient.name || ''),
+            description: getIngredientDescriptionOrPlaceholder(ingredient),
+            price: renderIngredientPrice(ingredient.price, 'text-sm font-mono text-purple-400'),
+            crafted: false
+        })),
+        ...Object.entries(state.potions)
+            .filter(([, potion]) => potion.usableAsIngredient === true)
+            .map(([id, potion]) => {
+                const cost = calculatePotionCost(id, state.ingredients, state.potions);
+                return {
+                    id: getPotionIngredientId(id),
+                    name: String(potion.name || ''),
+                    description: potion.description || 'Crafted from its recipe using the listed base ingredients.',
+                    price: `<span class="text-sm font-mono text-purple-400">${cost === null ? 'Cost unknown' : `${formatGold(cost)} max cost`}</span>`,
+                    crafted: true
+                };
+            })
+    ];
+    const ings = allIngredients.filter((ingredient) => (
         !state.codexIngredientSearchQuery ||
-        String(ingredient.name || '').toLowerCase().includes(state.codexIngredientSearchQuery)
-    )));
+        ingredient.name.toLowerCase().includes(state.codexIngredientSearchQuery)
+    )).sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }));
     if (ings.length === 0) {
         priceList.innerHTML = `<p class="text-zinc-500 text-sm col-span-full">${allIngredients.length ? 'No ingredients match your search.' : 'No ingredients logged yet.'}</p>`;
         return;
     }
 
-    priceList.innerHTML = ings.map(([id, ingredient]) => `
+    priceList.innerHTML = ings.map((ingredient) => `
         <article class="ingredient-card">
             <div class="ingredient-card__main">
                 <div class="ingredient-card__heading-row">
                     <h3 class="ingredient-card__title">${escapeHTML(ingredient.name)}</h3>
-                    ${renderIngredientPrice(ingredient.price, 'text-sm font-mono text-purple-400')}
+                    ${ingredient.crafted ? '<span class="ingredient-card__tag">Crafted potion</span>' : ''}
+                    ${ingredient.price}
                 </div>
-                <p class="ingredient-card__description">${escapeHTML(getIngredientDescriptionOrPlaceholder(ingredient))}</p>
+                <p class="ingredient-card__description">${escapeHTML(ingredient.description)}</p>
             </div>
-            <button type="button" data-action="show-ingredient-details" data-id="${escapeHTML(id)}" aria-label="More details about ${escapeHTML(ingredient.name)}" class="ingredient-card__details">
+            <button type="button" data-action="show-ingredient-details" data-id="${escapeHTML(ingredient.id)}" aria-label="More details about ${escapeHTML(ingredient.name)}" class="ingredient-card__details">
                 <span>More details</span>
                 <span aria-hidden="true">›</span>
             </button>
@@ -598,10 +619,10 @@ export function renderCodexPotions() {
     )));
     if (filteredPotions.length === 0) {
         potionList.innerHTML = !visiblePotions.length
-            ? '<p class="text-zinc-500 text-sm col-span-full">No potions logged yet.</p>'
+            ? '<p class="text-zinc-500 text-sm col-span-full">No recipes logged yet.</p>'
             : categoryPotions.length === 0
-                ? '<p class="text-zinc-500 text-sm col-span-full">No potions found in this category.</p>'
-                : '<p class="text-zinc-500 text-sm col-span-full">No potions match your search.</p>';
+                ? '<p class="text-zinc-500 text-sm col-span-full">No recipes found in this category.</p>'
+                : '<p class="text-zinc-500 text-sm col-span-full">No recipes match your search.</p>';
         return;
     }
 
@@ -881,7 +902,10 @@ function updateRecipeEstimates(recipeList) {
 }
 
 function showIngredientDetails(ingredientId) {
-    const ingredient = state.ingredients[ingredientId];
+    const componentPotionId = getReferencedPotionId(ingredientId);
+    const ingredient = componentPotionId
+        ? state.potions[componentPotionId]
+        : state.ingredients[ingredientId];
     if (!ingredient) return;
 
     const title = document.getElementById('ingredient-detail-title');
@@ -890,7 +914,9 @@ function showIngredientDetails(ingredientId) {
     if (!title || !description || !list) return;
 
     title.innerText = ingredient.name;
-    description.innerText = getIngredientDescription(ingredient) || 'No description has been recorded yet.';
+    description.innerText = componentPotionId
+        ? ingredient.description || 'Crafted from its recipe using the listed base ingredients.'
+        : getIngredientDescription(ingredient) || 'No description has been recorded yet.';
     const matches = Object.entries(state.potions).flatMap(([, potion]) => {
         if (potion.hideFromCodex || potion.hideRecipe) return [];
         return getPotionRecipes(potion).flatMap((recipe, recipeIndex) => {
@@ -905,7 +931,7 @@ function showIngredientDetails(ingredientId) {
             <div class="bg-zinc-950 border border-zinc-800 rounded-lg p-3 flex items-center justify-between gap-4">
                 <div>
                     <p class="font-semibold">${escapeHTML(potion.name)}</p>
-                    <p class="text-xs text-zinc-500">${escapeHTML(potion.category || 'General')} · Recipe ${recipeIndex + 1} · ${quantity} units per potion</p>
+                    <p class="text-xs text-zinc-500">${escapeHTML(potion.category || 'General')} · Recipe ${recipeIndex + 1} · ${quantity} ${componentPotionId ? 'crafted units' : 'units'} per potion</p>
                 </div>
             </div>
         `).join('') : '<p class="text-sm text-zinc-400">No listed potions currently use this ingredient.</p>';

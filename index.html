@@ -156,10 +156,10 @@
         <section id="view-codex" class="hidden space-y-6">
             <div class="space-y-2">
                 <p class="text-lg uppercase tracking-[0.25em] text-purple-400">The Alchemical Codex</p>
-                <p class="text-sm text-zinc-400">Explore known potions, ingredients, and fair price limits per reagent.</p>
+                <p class="text-sm text-zinc-400">Explore known recipes, ingredients, and fair price limits per reagent.</p>
             </div>
             <div class="flex gap-2 bg-zinc-900 p-1 rounded-lg border border-zinc-800 w-fit" role="tablist" aria-label="Codex sections">
-                <button type="button" id="codex-tab-potions" class="nav-tab active px-4 py-2 text-sm font-semibold rounded transition-colors" role="tab" aria-selected="true" aria-controls="codex-panel-potions">Potions</button>
+                <button type="button" id="codex-tab-potions" class="nav-tab active px-4 py-2 text-sm font-semibold rounded transition-colors" role="tab" aria-selected="true" aria-controls="codex-panel-potions">Recipes</button>
                 <button type="button" id="codex-tab-ingredients" class="nav-tab px-4 py-2 text-sm font-semibold rounded text-zinc-500 hover:text-zinc-300 transition-colors" role="tab" aria-selected="false" aria-controls="codex-panel-ingredients">Ingredients</button>
             </div>
             <div id="codex-panel-ingredients" role="tabpanel" aria-labelledby="codex-tab-ingredients" class="hidden bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-6">
@@ -175,12 +175,12 @@
             <div id="codex-panel-potions" role="tabpanel" aria-labelledby="codex-tab-potions" class="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-6">
                 <div class="search-toolbar">
                     <label class="search-field">
-                        <input type="text" id="codex-search" aria-label="Search Codex potions" placeholder="Search potions...">
+                        <input type="text" id="codex-search" aria-label="Search Codex recipes" placeholder="Search recipes...">
                     </label>
-                    <div id="codex-category-filters" class="flex flex-wrap gap-2" aria-label="Filter Codex potions by category"></div>
+                    <div id="codex-category-filters" class="flex flex-wrap gap-2" aria-label="Filter Codex recipes by category"></div>
                 </div>
                 <div id="codex-potion-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <div role="status" class="col-span-full flex items-center gap-3 text-sm text-zinc-400"><span aria-hidden="true" class="h-4 w-4 animate-spin rounded-full border-2 border-zinc-700 border-t-purple-400"></span>Loading potions...</div>
+                    <div role="status" class="col-span-full flex items-center gap-3 text-sm text-zinc-400"><span aria-hidden="true" class="h-4 w-4 animate-spin rounded-full border-2 border-zinc-700 border-t-purple-400"></span>Loading recipes...</div>
                 </div>
             </div>
         </section>

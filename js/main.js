@@ -30,6 +30,7 @@ function bootstrap() {
         setPotions(potions);
         renderStore();
         renderCodexPotions();
+        renderPriceList();
         renderInventory();
         renderRecipeIngredients();
         renderSatchel();
@@ -39,6 +40,7 @@ function bootstrap() {
         setPotionsLoadError(String(error?.message || error));
         renderStore();
         renderCodexPotions();
+        renderPriceList();
         renderInventory();
         renderRecipeIngredients();
         renderBatchSelect();
