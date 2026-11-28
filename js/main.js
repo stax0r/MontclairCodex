@@ -31,6 +31,7 @@ function bootstrap() {
         renderStore();
         renderCodexPotions();
         renderInventory();
+        renderRecipeIngredients();
         renderSatchel();
         renderBatchSelect();
         renderBatchQueue();
@@ -39,6 +40,7 @@ function bootstrap() {
         renderStore();
         renderCodexPotions();
         renderInventory();
+        renderRecipeIngredients();
         renderBatchSelect();
         renderBatchQueue();
     });

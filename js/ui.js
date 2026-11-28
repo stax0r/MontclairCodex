@@ -32,7 +32,14 @@ import {
     deleteIngredient,
     brewBatch
 } from "./services.js";
-import { calculateRecipeCost, getPotionRecipes } from "./recipes.js";
+import {
+    calculatePotionCost,
+    calculateRecipeCost,
+    expandRecipeRequirements,
+    getPotionIngredientId,
+    getPotionRecipes,
+    getReferencedPotionId
+} from "./recipes.js";
 
 function escapeHTML(str) {
     return String(str ?? '')
@@ -87,6 +94,14 @@ function renderWantedIngredientPrice(suggestedPrice) {
 
 function getIngredientDescriptionOrPlaceholder(ingredient) {
     return getIngredientDescription(ingredient) || 'No description has been recorded for this ingredient yet.';
+}
+
+function getRecipeIngredientName(ingredientId) {
+    const potionId = getReferencedPotionId(ingredientId);
+    if (potionId) {
+        return `${state.potions[potionId]?.name || 'Unknown potion'} · crafted`;
+    }
+    return state.ingredients[ingredientId]?.name || 'Unknown ingredient';
 }
 
 let recipeRowId = 0;
@@ -674,7 +689,9 @@ export function renderInventory() {
     const potionStatus = getDataStatusMessage('potions', state.potionsLoaded, state.potionsLoadError);
     potionList.innerHTML = potionStatus || (potions.length ? potions.map(([id, potion]) => {
         const recipes = getPotionRecipes(potion);
-        const costs = recipes.map((recipe) => calculateRecipeCost(recipe, state.ingredients));
+        const costs = recipes.map((recipe) => (
+            calculateRecipeCost(recipe, state.ingredients, state.potions)
+        ));
         const maximumCost = costs.length && costs.every((cost) => cost !== null)
             ? Math.max(...costs)
             : null;
@@ -685,7 +702,7 @@ export function renderInventory() {
         <div class="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-4 sm:flex-row sm:items-center">
             <div class="min-w-0 flex-1">
                 <p class="font-semibold text-sm">${escapeHTML(potion.name)}</p>
-                <p class="mt-1 text-xs text-zinc-500">${escapeHTML(potion.category || 'General')} · ${potion.salePrice || 0}g sale · ${recipes.length} ${recipes.length === 1 ? 'recipe' : 'recipes'}${potion.hidden ? ' · Hidden from The Shop' : ''}${potion.hideRecipe ? ' · Recipe hidden in Codex' : ''}${potion.hideFromCodex ? ' · Hidden from Codex' : ''}</p>
+                <p class="mt-1 text-xs text-zinc-500">${escapeHTML(potion.category || 'General')} · ${potion.salePrice || 0}g sale · ${recipes.length} ${recipes.length === 1 ? 'recipe' : 'recipes'}${potion.usableAsIngredient ? ' · Available as an ingredient' : ''}${potion.hidden ? ' · Hidden from The Shop' : ''}${potion.hideRecipe ? ' · Recipe hidden in Codex' : ''}${potion.hideFromCodex ? ' · Hidden from Codex' : ''}</p>
                 <p class="mt-2 text-xs ${profit !== null && profit < 0 ? 'text-red-300' : 'text-emerald-300'}">
                     Max recipe cost: ${maximumCost === null ? 'Unknown' : formatGold(maximumCost)}
                     <span class="px-1 text-zinc-700">/</span>
@@ -729,6 +746,36 @@ export function renderRecipeIngredients() {
         ? 'Could not load ingredients'
         : state.ingredientsLoaded ? 'Choose an ingredient...' : 'Loading ingredients...';
     document.querySelectorAll('.recipe-ingredients-list').forEach((list) => {
+        const selectedPotionIds = new Set(
+            [...list.querySelectorAll('.recipe-ingredient-select')]
+                .map((select) => getReferencedPotionId(select.value))
+                .filter(Boolean)
+        );
+        const editingPotionId = list.id === 'edit-pot-recipe-ingredients'
+            ? document.getElementById('edit-pot-id')?.value
+            : '';
+        const options = [
+            ...Object.entries(state.ingredients).map(([id, ingredient]) => ({
+                id,
+                name: String(ingredient.name || ''),
+                label: String(ingredient.name || '')
+            })),
+            ...Object.entries(state.potions)
+                .filter(([id, potion]) => (
+                    (potion.usableAsIngredient === true || selectedPotionIds.has(id)) &&
+                    (id !== editingPotionId || selectedPotionIds.has(id))
+                ))
+                .map(([id, potion]) => {
+                    const ingredientId = getPotionIngredientId(id);
+                    const cost = calculatePotionCost(id, state.ingredients, state.potions);
+                    return {
+                        id: ingredientId,
+                        name: String(potion.name || ''),
+                        label: `${potion.name || 'Unnamed potion'} · crafted · ${cost === null ? 'cost unknown' : `${formatGold(cost)} max`}`
+                    };
+                })
+        ].sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }));
+
         list.querySelectorAll('[data-recipe-group]').forEach((group) => {
             const selects = [...group.querySelectorAll('.recipe-ingredient-select')];
             const selectedIds = selects.map((select) => select.value).filter(Boolean);
@@ -737,10 +784,9 @@ export function renderRecipeIngredients() {
                 const usedByOtherRow = new Set(selectedIds.filter((id, selectedIndex) => selectedIndex !== index));
                 select.disabled = !state.ingredientsLoaded || Boolean(state.ingredientsLoadError);
                 select.innerHTML = `<option value="">${placeholder}</option>` +
-                    sortEntriesByName(Object.entries(state.ingredients))
-                        .map(([id, ingredient]) => `<option value="${escapeHTML(id)}" ${usedByOtherRow.has(id) ? 'disabled' : ''}>${escapeHTML(ingredient.name)}${usedByOtherRow.has(id) ? ' (already added)' : ''}</option>`)
+                    options.map(({ id, label }) => `<option value="${escapeHTML(id)}" ${usedByOtherRow.has(id) ? 'disabled' : ''}>${escapeHTML(label)}${usedByOtherRow.has(id) ? ' (already added)' : ''}</option>`)
                         .join('');
-                if (state.ingredients[selectedId]) select.value = selectedId;
+                if (options.some((option) => option.id === selectedId)) select.value = selectedId;
             });
         });
         updateRecipeEstimates(list);
@@ -824,7 +870,7 @@ function updateRecipeEstimates(recipeList) {
             }
             recipe[id] = quantity;
         });
-        const cost = valid ? calculateRecipeCost(recipe, state.ingredients) : null;
+        const cost = valid ? calculateRecipeCost(recipe, state.ingredients, state.potions) : null;
         const costLabel = group.querySelector('[data-recipe-cost]');
         if (costLabel) {
             costLabel.innerText = `Estimated max cost: ${cost === null ? 'Unknown' : formatGold(cost)} per potion`;
@@ -889,7 +935,7 @@ function showPotionDetails(potionId) {
                     <h3 class="mb-2 text-sm font-semibold text-zinc-200">${recipes.length > 1 ? `Recipe ${recipeIndex + 1}` : 'Ingredients'}</h3>
                     <ul class="grid gap-2">${Object.entries(recipe || {}).map(([ingredientId, quantity]) => `
                 <li class="flex justify-between gap-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm">
-                    <span>${escapeHTML(state.ingredients[ingredientId]?.name || 'Unknown ingredient')}</span>
+                    <span>${escapeHTML(getRecipeIngredientName(ingredientId))}</span>
                     <span class="text-zinc-400">${escapeHTML(quantity)} units</span>
                 </li>
             `).join('') || '<li class="text-sm text-zinc-400">No ingredients listed.</li>'}</ul>
@@ -947,6 +993,7 @@ function openPotionEditor(id) {
     document.getElementById('edit-pot-hidden').checked = Boolean(potion.hidden);
     document.getElementById('edit-pot-hide-recipe').checked = Boolean(potion.hideRecipe);
     document.getElementById('edit-pot-hide-codex').checked = Boolean(potion.hideFromCodex);
+    document.getElementById('edit-pot-usable-as-ingredient').checked = potion.usableAsIngredient === true;
     renderRecipeGroups('edit-pot-recipe-ingredients', getPotionRecipes(potion));
     openModal('modal-edit-potion');
 }
@@ -991,7 +1038,7 @@ async function confirmDelete() {
     const deletion = pendingDelete;
     try {
         if (deletion.type === 'potion') {
-            await deletePotion(deletion.id);
+            await deletePotion(deletion.id, state.potions);
             closeModal('modal-edit-potion');
             showToast('Potion deleted.');
         } else {
@@ -1038,7 +1085,7 @@ function renderBatchRecipeSelect() {
 
     const recipes = getPotionRecipes(potion);
     recipeSelect.innerHTML = recipes.map((recipe, index) => {
-        const cost = calculateRecipeCost(recipe, state.ingredients);
+        const cost = calculateRecipeCost(recipe, state.ingredients, state.potions);
         const costText = cost === null ? 'cost unknown' : `${formatGold(cost)} max`;
         return `<option value="${index}">Recipe ${index + 1} · ${costText}</option>`;
     }).join('');
@@ -1089,56 +1136,57 @@ export function renderBatchQueue() {
         }
         const recipeIndex = item.recipeIndex || 0;
         const recipes = getPotionRecipes(p);
-        const recipe = Object.entries(recipes[recipeIndex] || {});
+        const recipe = recipes[recipeIndex] || {};
+        const recipeEntries = Object.entries(recipe);
         const lineSale = Number.isFinite(p.salePrice) ? p.salePrice * item.qty : 0;
         if (Number.isFinite(p.salePrice) && Number.isFinite(lineSale)) totalSale += lineSale;
         else saleKnown = false;
 
-        if (!Number.isSafeInteger(item.qty) || item.qty < 1 || recipe.length === 0) {
+        if (!Number.isSafeInteger(item.qty) || item.qty < 1 || recipeEntries.length === 0) {
             recipesValid = false;
             costKnown = false;
             summaryLines.push(`• ${item.qty}x ${p.name}: recipe missing or invalid`);
         } else {
-            let lineCost = 0;
-            let lineCostKnown = true;
-            recipe.forEach(([ingredientId, perPotion]) => {
-                if (!Number.isSafeInteger(perPotion) || perPotion < 1) {
-                    recipesValid = false;
-                    lineCostKnown = false;
-                    return;
-                }
-
-                const required = perPotion * item.qty;
-                const combined = (requiredIngredients.get(ingredientId) || 0) + required;
-                if (!Number.isSafeInteger(required) || !Number.isSafeInteger(combined)) {
-                    recipesValid = false;
-                    lineCostKnown = false;
-                    return;
-                }
-                requiredIngredients.set(ingredientId, combined);
-
-                const ingredient = state.ingredients[ingredientId];
-                if (!ingredient) {
-                    recipesValid = false;
-                    lineCostKnown = false;
-                } else if (Number.isFinite(ingredient.price) && ingredient.price >= 0) {
-                    const ingredientCost = ingredient.price * required;
-                    if (Number.isFinite(ingredientCost) && Number.isFinite(lineCost + ingredientCost)) {
-                        lineCost += ingredientCost;
-                    } else {
-                        lineCostKnown = false;
+            try {
+                const lineRequirements = expandRecipeRequirements(
+                    recipe,
+                    state.ingredients,
+                    state.potions,
+                    item.qty
+                );
+                lineRequirements.forEach((required, ingredientId) => {
+                    if (!state.ingredients[ingredientId]) recipesValid = false;
+                    const combined = (requiredIngredients.get(ingredientId) || 0) + required;
+                    if (!Number.isSafeInteger(combined)) {
+                        recipesValid = false;
+                        return;
                     }
-                } else {
-                    lineCostKnown = false;
-                }
-            });
+                    requiredIngredients.set(ingredientId, combined);
+                });
 
-            if (lineCostKnown) totalCost += lineCost;
-            else costKnown = false;
-            const lineProfit = lineCostKnown && Number.isFinite(p.salePrice)
-                ? `profit ${formatGold(lineSale - lineCost)}`
-                : 'profit unknown';
-            summaryLines.push(`• ${item.qty}x ${p.name}: cost ${lineCostKnown ? formatGold(lineCost) : 'unknown'}, sale ${Number.isFinite(p.salePrice) ? formatGold(lineSale) : 'unknown'}, ${lineProfit}`);
+                const unitCost = calculateRecipeCost(recipe, state.ingredients, state.potions);
+                const lineCost = unitCost === null ? null : unitCost * item.qty;
+                const lineCostKnown = lineCost !== null && Number.isFinite(lineCost);
+                if (lineCostKnown && Number.isFinite(totalCost + lineCost)) totalCost += lineCost;
+                else costKnown = false;
+                const lineProfit = lineCostKnown && Number.isFinite(p.salePrice)
+                    ? `profit ${formatGold(lineSale - lineCost)}`
+                    : 'profit unknown';
+                summaryLines.push(`• ${item.qty}x ${p.name}: cost ${lineCostKnown ? formatGold(lineCost) : 'unknown'}, sale ${Number.isFinite(p.salePrice) ? formatGold(lineSale) : 'unknown'}, ${lineProfit}`);
+            } catch (error) {
+                const messages = {
+                    INVALID_BATCH_QUANTITY: 'batch quantity is too large',
+                    INVALID_RECIPE: 'recipe is invalid',
+                    MISSING_RECIPE: 'component recipe is missing',
+                    POTION_NOT_FOUND: 'component potion is missing',
+                    POTION_RECIPE_CYCLE: 'component recipes contain a cycle'
+                };
+                const message = messages[error.message];
+                if (!message) throw error;
+                recipesValid = false;
+                costKnown = false;
+                summaryLines.push(`• ${item.qty}x ${p.name}: ${message}`);
+            }
         }
 
         return `
@@ -1670,7 +1718,7 @@ export function initUI() {
         renderBatchQueue();
 
         try {
-            await brewBatch(batch, state.potions);
+            await brewBatch(batch, state.potions, state.ingredients);
             clearBatchQueue();
             showToast('Batch brewed; ingredient stock deducted.', 'success');
         } catch (err) {
@@ -1694,9 +1742,11 @@ export function initUI() {
                 description: document.getElementById('add-pot-description').value,
                 salePrice: Number(document.getElementById('add-pot-price').value),
                 recipes,
+                potions: state.potions,
                 hidden: document.getElementById('add-pot-hidden').checked,
                 hideRecipe: document.getElementById('add-pot-hide-recipe').checked,
-                hideFromCodex: document.getElementById('add-pot-hide-codex').checked
+                hideFromCodex: document.getElementById('add-pot-hide-codex').checked,
+                usableAsIngredient: document.getElementById('add-pot-usable-as-ingredient').checked
             });
             showToast('Potion added.', 'success');
             e.target.reset();
@@ -1738,9 +1788,11 @@ export function initUI() {
                 description: document.getElementById('edit-pot-description').value,
                 salePrice: Number(document.getElementById('edit-pot-price').value),
                 recipes,
+                potions: state.potions,
                 hidden: document.getElementById('edit-pot-hidden').checked,
                 hideRecipe: document.getElementById('edit-pot-hide-recipe').checked,
-                hideFromCodex: document.getElementById('edit-pot-hide-codex').checked
+                hideFromCodex: document.getElementById('edit-pot-hide-codex').checked,
+                usableAsIngredient: document.getElementById('edit-pot-usable-as-ingredient').checked
             });
             showToast('Potion updated.');
             closeModal('modal-edit-potion');

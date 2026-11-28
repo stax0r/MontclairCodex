@@ -9,10 +9,14 @@ import {
     onValue,
     set,
     update as updateData,
-    remove,
     runTransaction
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
-import { getPotionRecipes } from "./recipes.js";
+import {
+    assertPotionRecipesAcyclic,
+    expandRecipeRequirements,
+    getPotionIngredientId,
+    getPotionRecipes
+} from "./recipes.js";
 
 // ==========================================
 // FIREBASE AUTH
@@ -76,13 +80,16 @@ export function createPotion({
     salePrice,
     ingredients = {},
     recipes = [ingredients],
+    potions = {},
     hidden = false,
     hideRecipe = false,
-    hideFromCodex = false
+    hideFromCodex = false,
+    usableAsIngredient = false
 }) {
     validatePotion({ salePrice, recipes });
 
     const id = Date.now().toString();
+    assertPotionRecipesAcyclic(id, { ...potions, [id]: { recipes } });
     return set(ref(db, `potions/${id}`), {
         name,
         category: category || 'General',
@@ -92,7 +99,8 @@ export function createPotion({
         recipes: recipes.length > 1 ? recipes : null,
         hidden: Boolean(hidden),
         hideRecipe: Boolean(hideRecipe),
-        hideFromCodex: Boolean(hideFromCodex)
+        hideFromCodex: Boolean(hideFromCodex),
+        usableAsIngredient: Boolean(usableAsIngredient)
     });
 }
 
@@ -103,11 +111,14 @@ export function updatePotion(id, {
     salePrice,
     ingredients = {},
     recipes = [ingredients],
+    potions = {},
     hidden = false,
     hideRecipe = false,
-    hideFromCodex = false
+    hideFromCodex = false,
+    usableAsIngredient = false
 }) {
     validatePotion({ salePrice, recipes });
+    assertPotionRecipesAcyclic(id, { ...potions, [id]: { recipes } });
     return updateData(ref(db, `potions/${id}`), {
         name,
         category: category || 'General',
@@ -117,7 +128,8 @@ export function updatePotion(id, {
         recipes: recipes.length > 1 ? recipes : null,
         hidden: Boolean(hidden),
         hideRecipe: Boolean(hideRecipe),
-        hideFromCodex: Boolean(hideFromCodex)
+        hideFromCodex: Boolean(hideFromCodex),
+        usableAsIngredient: Boolean(usableAsIngredient)
     });
 }
 
@@ -172,8 +184,21 @@ export async function increaseIngredientStock(id, quantity) {
     }
 }
 
-export function deletePotion(id) {
-    return remove(ref(db, `potions/${id}`));
+export function deletePotion(id, potions = {}) {
+    const updates = { [`potions/${id}`]: null };
+    const ingredientId = getPotionIngredientId(id);
+    Object.entries(potions).forEach(([potionId, potion]) => {
+        if (potionId === id) return;
+        if (Object.prototype.hasOwnProperty.call(potion.ingredients || {}, ingredientId)) {
+            updates[`potions/${potionId}/ingredients/${ingredientId}`] = null;
+        }
+        getPotionRecipes(potion).forEach((recipe, recipeIndex) => {
+            if (Object.prototype.hasOwnProperty.call(recipe || {}, ingredientId)) {
+                updates[`potions/${potionId}/recipes/${recipeIndex}/${ingredientId}`] = null;
+            }
+        });
+    });
+    return updateData(ref(db), updates);
 }
 
 export function deleteIngredient(id, potions) {
@@ -191,7 +216,7 @@ export function deleteIngredient(id, potions) {
     return updateData(ref(db), updates);
 }
 
-export async function brewBatch(batchQueue, potions) {
+export async function brewBatch(batchQueue, potions, ingredientCatalog = {}) {
     if (batchQueue.length === 0) throw new Error('EMPTY_BATCH');
 
     const requiredIngredients = new Map();
@@ -203,20 +228,15 @@ export async function brewBatch(batchQueue, potions) {
         if (!Number.isSafeInteger(recipeIndex) || recipeIndex < 0 || recipeIndex >= recipes.length) {
             throw new Error('INVALID_RECIPE_INDEX');
         }
-        const recipe = Object.entries(recipes[recipeIndex] || {});
-        if (recipe.length === 0) throw new Error('MISSING_RECIPE');
+        const recipe = recipes[recipeIndex] || {};
+        if (Object.keys(recipe).length === 0) throw new Error('MISSING_RECIPE');
 
-        recipe.forEach(([ingredientId, quantity]) => {
-            if (!Number.isSafeInteger(quantity) || quantity < 1) {
-                throw new Error('INVALID_RECIPE');
-            }
-            const required = quantity * qty;
-            const combined = (requiredIngredients.get(ingredientId) || 0) + required;
-            if (!Number.isSafeInteger(required) || !Number.isSafeInteger(combined)) {
-                throw new Error('INVALID_BATCH_QUANTITY');
-            }
+        const batchRequirements = expandRecipeRequirements(recipe, ingredientCatalog, potions, qty);
+        for (const [ingredientId, quantity] of batchRequirements) {
+            const combined = (requiredIngredients.get(ingredientId) || 0) + quantity;
+            if (!Number.isSafeInteger(combined)) throw new Error('INVALID_BATCH_QUANTITY');
             requiredIngredients.set(ingredientId, combined);
-        });
+        }
     });
 
     const result = await runTransaction(ref(db, 'ingredients'), (ingredients) => {
