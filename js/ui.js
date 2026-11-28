@@ -32,6 +32,7 @@ import {
     deleteIngredient,
     brewBatch
 } from "./services.js";
+import { calculateRecipeCost, getPotionRecipes } from "./recipes.js";
 
 function escapeHTML(str) {
     return String(str ?? '')
@@ -615,13 +616,18 @@ export function renderInventory() {
     const ingredientList = document.getElementById('ingredient-inventory');
     const potionCount = document.getElementById('potion-count');
     const ingredientCount = document.getElementById('ingredient-stock-count');
+    const adminPotionStat = document.getElementById('admin-stat-potions');
+    const adminIngredientStat = document.getElementById('admin-stat-ingredients');
+    const adminLowStockStat = document.getElementById('admin-stat-low-stock');
     if (!potionList || !ingredientList) return;
 
     const potions = sortEntriesByName(Object.entries(state.potions));
     const usedIngredientIds = new Set();
     Object.values(state.potions).forEach((potion) => {
-        Object.entries(potion.ingredients || {}).forEach(([ingredientId, quantity]) => {
-            if (Number.isSafeInteger(quantity) && quantity > 0) usedIngredientIds.add(ingredientId);
+        getPotionRecipes(potion).forEach((recipe) => {
+            Object.entries(recipe || {}).forEach(([ingredientId, quantity]) => {
+                if (Number.isSafeInteger(quantity) && quantity > 0) usedIngredientIds.add(ingredientId);
+            });
         });
     });
     const ingredients = Object.entries(state.ingredients).sort((left, right) => {
@@ -649,17 +655,47 @@ export function renderInventory() {
     if (ingredientCount) {
         ingredientCount.innerText = state.ingredientsLoadError ? 'Unavailable' : state.ingredientsLoaded ? `${ingredients.length} items` : 'Loading...';
     }
+    if (adminPotionStat) {
+        adminPotionStat.innerText = state.potionsLoaded ? potions.length : '…';
+    }
+    if (adminIngredientStat) {
+        adminIngredientStat.innerText = state.ingredientsLoaded ? ingredients.length : '…';
+    }
+    if (adminLowStockStat) {
+        adminLowStockStat.innerText = state.ingredientsLoaded
+            ? ingredients.filter(([, ingredient]) => (
+                Number.isSafeInteger(ingredient.stock) &&
+                Number.isSafeInteger(ingredient.restockThreshold) &&
+                ingredient.stock < ingredient.restockThreshold
+            )).length
+            : '…';
+    }
 
     const potionStatus = getDataStatusMessage('potions', state.potionsLoaded, state.potionsLoadError);
-    potionList.innerHTML = potionStatus || (potions.length ? potions.map(([id, potion]) => `
-        <div class="flex items-center gap-3 bg-zinc-950 border border-zinc-800 rounded-lg p-3">
+    potionList.innerHTML = potionStatus || (potions.length ? potions.map(([id, potion]) => {
+        const recipes = getPotionRecipes(potion);
+        const costs = recipes.map((recipe) => calculateRecipeCost(recipe, state.ingredients));
+        const maximumCost = costs.length && costs.every((cost) => cost !== null)
+            ? Math.max(...costs)
+            : null;
+        const profit = maximumCost === null || !Number.isFinite(potion.salePrice)
+            ? null
+            : potion.salePrice - maximumCost;
+        return `
+        <div class="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-4 sm:flex-row sm:items-center">
             <div class="min-w-0 flex-1">
-                <p class="font-semibold text-sm truncate">${escapeHTML(potion.name)}</p>
-                <p class="text-xs text-zinc-500">${escapeHTML(potion.category || 'General')} · ${potion.salePrice || 0}g${potion.hidden ? ' · Hidden from The Shop' : ''}${potion.hideRecipe ? ' · Recipe hidden in Codex' : ''}${potion.hideFromCodex ? ' · Hidden from Codex' : ''}</p>
+                <p class="font-semibold text-sm">${escapeHTML(potion.name)}</p>
+                <p class="mt-1 text-xs text-zinc-500">${escapeHTML(potion.category || 'General')} · ${potion.salePrice || 0}g sale · ${recipes.length} ${recipes.length === 1 ? 'recipe' : 'recipes'}${potion.hidden ? ' · Hidden from The Shop' : ''}${potion.hideRecipe ? ' · Recipe hidden in Codex' : ''}${potion.hideFromCodex ? ' · Hidden from Codex' : ''}</p>
+                <p class="mt-2 text-xs ${profit !== null && profit < 0 ? 'text-red-300' : 'text-emerald-300'}">
+                    Max recipe cost: ${maximumCost === null ? 'Unknown' : formatGold(maximumCost)}
+                    <span class="px-1 text-zinc-700">/</span>
+                    Worst-case margin: ${profit === null || !Number.isFinite(profit) ? 'Unknown' : formatGold(profit)}
+                </p>
             </div>
-            <button type="button" data-action="edit-potion" data-id="${escapeHTML(id)}" aria-label="Edit ${escapeHTML(potion.name)}" title="Edit potion" class="text-lg rounded p-2 hover:bg-zinc-800">⚙️</button>
+            <button type="button" data-action="edit-potion" data-id="${escapeHTML(id)}" aria-label="Edit ${escapeHTML(potion.name)}" title="Edit potion" class="rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-300 hover:border-purple-700 hover:text-white">Edit</button>
         </div>
-    `).join('') : '<p class="text-zinc-500 text-sm">No potions in the cellar.</p>');
+    `;
+    }).join('') : '<p class="text-zinc-500 text-sm">No potions in the cellar.</p>');
 
     const ingredientStatus = getDataStatusMessage('ingredients', state.ingredientsLoaded, state.ingredientsLoadError);
     ingredientList.innerHTML = ingredientStatus || (filteredIngredients.length ? filteredIngredients.map(([id, ingredient]) => {
@@ -689,44 +725,113 @@ export function renderInventory() {
 }
 
 export function renderRecipeIngredients() {
-    const options = sortEntriesByName(Object.entries(state.ingredients))
-        .map(([id, ingredient]) => `<option value="${escapeHTML(id)}">${escapeHTML(ingredient.name)}</option>`)
-        .join('');
     const placeholder = state.ingredientsLoadError
         ? 'Could not load ingredients'
         : state.ingredientsLoaded ? 'Choose an ingredient...' : 'Loading ingredients...';
-    document.querySelectorAll('.recipe-ingredients-list .recipe-ingredient-select').forEach((select) => {
-        const selectedId = select.value;
-        select.disabled = !state.ingredientsLoaded || Boolean(state.ingredientsLoadError);
-        select.innerHTML = `<option value="">${placeholder}</option>${options}`;
-        if (state.ingredients[selectedId]) select.value = selectedId;
+    document.querySelectorAll('.recipe-ingredients-list').forEach((list) => {
+        list.querySelectorAll('[data-recipe-group]').forEach((group) => {
+            const selects = [...group.querySelectorAll('.recipe-ingredient-select')];
+            const selectedIds = selects.map((select) => select.value).filter(Boolean);
+            selects.forEach((select, index) => {
+                const selectedId = select.value;
+                const usedByOtherRow = new Set(selectedIds.filter((id, selectedIndex) => selectedIndex !== index));
+                select.disabled = !state.ingredientsLoaded || Boolean(state.ingredientsLoadError);
+                select.innerHTML = `<option value="">${placeholder}</option>` +
+                    sortEntriesByName(Object.entries(state.ingredients))
+                        .map(([id, ingredient]) => `<option value="${escapeHTML(id)}" ${usedByOtherRow.has(id) ? 'disabled' : ''}>${escapeHTML(ingredient.name)}${usedByOtherRow.has(id) ? ' (already added)' : ''}</option>`)
+                        .join('');
+                if (state.ingredients[selectedId]) select.value = selectedId;
+            });
+        });
+        updateRecipeEstimates(list);
     });
 }
 
-function addRecipeIngredientRow(listId, ingredientId = '', quantity = 1) {
+function addRecipeGroup(listId, recipe = {}) {
     const recipeList = document.getElementById(listId);
     if (!recipeList) return;
 
+    const group = document.createElement('section');
+    group.dataset.recipeGroup = 'true';
+    group.className = 'rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 sm:p-4';
+    group.innerHTML = `
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h4 data-recipe-title class="text-sm font-semibold text-zinc-100"></h4>
+                <p data-recipe-cost class="mt-1 text-xs text-zinc-400">Estimated max cost: Unknown</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" data-action="add-recipe-ingredient" class="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-purple-700 hover:text-white">+ Ingredient</button>
+                <button type="button" data-action="remove-recipe-option" aria-label="Remove alternate recipe" class="hidden rounded-lg border border-red-900/70 px-2.5 py-1.5 text-xs text-red-300 hover:bg-red-950">Remove recipe</button>
+            </div>
+        </div>
+        <div data-recipe-rows class="space-y-2"></div>
+    `;
+    recipeList.appendChild(group);
+    Object.entries(recipe || {}).forEach(([ingredientId, quantity]) => {
+        addRecipeIngredientRow(group, ingredientId, quantity);
+    });
+    updateRecipeGroupTitles(recipeList);
+    renderRecipeIngredients();
+}
+
+function updateRecipeGroupTitles(recipeList) {
+    const groups = [...recipeList.querySelectorAll('[data-recipe-group]')];
+    groups.forEach((group, index) => {
+        group.querySelector('[data-recipe-title]').innerText = index === 0
+            ? 'Recipe 1 · Primary'
+            : `Recipe ${index + 1} · Alternative`;
+        group.querySelector('[data-action="remove-recipe-option"]').classList.toggle('hidden', index === 0);
+    });
+}
+
+function addRecipeIngredientRow(group, ingredientId = '', quantity = 1) {
     const rowId = ++recipeRowId;
     const row = document.createElement('div');
     row.dataset.recipeRow = 'true';
-    row.className = 'grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_8rem_auto] gap-2 items-end bg-zinc-950 border border-zinc-800 rounded-lg p-3';
+    row.className = 'grid grid-cols-1 gap-2 rounded-lg border border-zinc-800 bg-zinc-950 p-3 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:items-end';
     row.innerHTML = `
         <div>
-            <label for="recipe-ingredient-${rowId}" class="block text-xs text-zinc-400 mb-1">Ingredient</label>
-            <select id="recipe-ingredient-${rowId}" name="recipeIngredient" required class="recipe-ingredient-select w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-2 text-sm"></select>
+            <label for="recipe-ingredient-${rowId}" class="mb-1 block text-xs text-zinc-400">Ingredient</label>
+            <select id="recipe-ingredient-${rowId}" name="recipeIngredient" required class="recipe-ingredient-select w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm"></select>
         </div>
         <div>
-            <label for="recipe-quantity-${rowId}" class="block text-xs text-zinc-400 mb-1">Units per potion</label>
-            <input id="recipe-quantity-${rowId}" name="recipeQuantity" type="number" min="1" step="1" value="1" required class="w-full bg-zinc-900 border border-zinc-700 rounded px-3 py-2 text-sm">
+            <label for="recipe-quantity-${rowId}" class="mb-1 block text-xs text-zinc-400">Units per potion</label>
+            <input id="recipe-quantity-${rowId}" name="recipeQuantity" type="number" min="1" step="1" value="1" required class="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm">
         </div>
-        <button type="button" data-action="remove-recipe-ingredient" aria-label="Remove ingredient from recipe" class="justify-self-end rounded border border-zinc-700 px-3 py-2 text-zinc-400 hover:text-red-400" title="Remove ingredient">−</button>
+        <button type="button" data-action="remove-recipe-ingredient" aria-label="Remove ingredient from recipe" class="justify-self-end rounded-lg border border-zinc-700 px-3 py-2 text-zinc-400 hover:border-red-900 hover:text-red-300" title="Remove ingredient">Remove</button>
     `;
-    recipeList.appendChild(row);
+    group.querySelector('[data-recipe-rows]').appendChild(row);
+    updateRecipeEstimates(group.closest('.recipe-ingredients-list'));
     renderRecipeIngredients();
     row.querySelector('.recipe-ingredient-select').value = ingredientId;
     row.querySelector('[name="recipeQuantity"]').value =
         Number.isSafeInteger(quantity) && quantity > 0 ? quantity : '';
+    renderRecipeIngredients();
+}
+
+function updateRecipeEstimates(recipeList) {
+    if (!recipeList) return;
+    recipeList.querySelectorAll('[data-recipe-group]').forEach((group) => {
+        const recipe = {};
+        let valid = true;
+        group.querySelectorAll('[data-recipe-row]').forEach((row) => {
+            const id = row.querySelector('.recipe-ingredient-select').value;
+            const quantity = Number(row.querySelector('[name="recipeQuantity"]').value);
+            if (!id || !Number.isSafeInteger(quantity) || quantity < 1 || Object.prototype.hasOwnProperty.call(recipe, id)) {
+                valid = false;
+                return;
+            }
+            recipe[id] = quantity;
+        });
+        const cost = valid ? calculateRecipeCost(recipe, state.ingredients) : null;
+        const costLabel = group.querySelector('[data-recipe-cost]');
+        if (costLabel) {
+            costLabel.innerText = `Estimated max cost: ${cost === null ? 'Unknown' : formatGold(cost)} per potion`;
+            costLabel.classList.toggle('text-amber-300', cost === null);
+            costLabel.classList.toggle('text-emerald-300', cost !== null);
+        }
+    });
 }
 
 function showIngredientDetails(ingredientId) {
@@ -740,18 +845,21 @@ function showIngredientDetails(ingredientId) {
 
     title.innerText = ingredient.name;
     description.innerText = getIngredientDescription(ingredient) || 'No description has been recorded yet.';
-    const matches = Object.entries(state.potions).filter(([, potion]) => (
-        !potion.hideFromCodex &&
-        !potion.hideRecipe &&
-        Number.isSafeInteger(potion.ingredients?.[ingredientId]) &&
-        potion.ingredients[ingredientId] > 0
-    ));
+    const matches = Object.entries(state.potions).flatMap(([, potion]) => {
+        if (potion.hideFromCodex || potion.hideRecipe) return [];
+        return getPotionRecipes(potion).flatMap((recipe, recipeIndex) => {
+            const quantity = recipe?.[ingredientId];
+            return Number.isSafeInteger(quantity) && quantity > 0
+                ? [{ potion, recipeIndex, quantity }]
+                : [];
+        });
+    });
 
-    list.innerHTML = matches.length ? matches.map(([, potion]) => `
+    list.innerHTML = matches.length ? matches.map(({ potion, recipeIndex, quantity }) => `
             <div class="bg-zinc-950 border border-zinc-800 rounded-lg p-3 flex items-center justify-between gap-4">
                 <div>
                     <p class="font-semibold">${escapeHTML(potion.name)}</p>
-                    <p class="text-xs text-zinc-500">${escapeHTML(potion.category || 'General')} · ${potion.ingredients[ingredientId]} units per potion</p>
+                    <p class="text-xs text-zinc-500">${escapeHTML(potion.category || 'General')} · Recipe ${recipeIndex + 1} · ${quantity} units per potion</p>
                 </div>
             </div>
         `).join('') : '<p class="text-sm text-zinc-400">No listed potions currently use this ingredient.</p>';
@@ -774,36 +882,57 @@ function showPotionDetails(potionId) {
     if (potion.hideRecipe) {
         ingredientsList.innerHTML = '<p class="text-sm text-zinc-400">Recipe kept secret.</p>';
     } else {
-        const recipe = Object.entries(potion.ingredients || {});
-        ingredientsList.innerHTML = recipe.length
-            ? `<ul class="grid gap-2">${recipe.map(([ingredientId, quantity]) => `
+        const recipes = getPotionRecipes(potion);
+        ingredientsList.innerHTML = recipes.length
+            ? recipes.map((recipe, recipeIndex) => `
+                <section class="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
+                    <h3 class="mb-2 text-sm font-semibold text-zinc-200">${recipes.length > 1 ? `Recipe ${recipeIndex + 1}` : 'Ingredients'}</h3>
+                    <ul class="grid gap-2">${Object.entries(recipe || {}).map(([ingredientId, quantity]) => `
                 <li class="flex justify-between gap-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm">
                     <span>${escapeHTML(state.ingredients[ingredientId]?.name || 'Unknown ingredient')}</span>
                     <span class="text-zinc-400">${escapeHTML(quantity)} units</span>
                 </li>
-            `).join('')}</ul>`
+            `).join('') || '<li class="text-sm text-zinc-400">No ingredients listed.</li>'}</ul>
+                </section>
+            `).join('')
             : '<p class="text-sm text-zinc-400">No ingredients listed.</p>';
     }
 
     openModal('modal-potion-details');
 }
 
-function collectRecipe(listId) {
-    const recipe = {};
-    for (const row of document.querySelectorAll(`#${listId} [data-recipe-row]`)) {
-        const ingredientId = row.querySelector('.recipe-ingredient-select').value;
-        const quantity = Number(row.querySelector('[name="recipeQuantity"]').value);
-        if (!ingredientId || !Number.isSafeInteger(quantity) || quantity < 1) {
-            showToast('Choose an ingredient and enter a whole-number recipe amount.', 'error');
+function collectRecipes(listId) {
+    const groups = [...document.querySelectorAll(`#${listId} [data-recipe-group]`)];
+    const recipes = [];
+    for (const [recipeIndex, group] of groups.entries()) {
+        const recipe = {};
+        for (const row of group.querySelectorAll('[data-recipe-row]')) {
+            const ingredientId = row.querySelector('.recipe-ingredient-select').value;
+            const quantity = Number(row.querySelector('[name="recipeQuantity"]').value);
+            if (!ingredientId || !Number.isSafeInteger(quantity) || quantity < 1) {
+                showToast('Choose an ingredient and enter a whole-number recipe amount.', 'error');
+                return null;
+            }
+            if (Object.prototype.hasOwnProperty.call(recipe, ingredientId)) {
+                showToast('Each ingredient can only be added once to a recipe.', 'error');
+                return null;
+            }
+            recipe[ingredientId] = quantity;
+        }
+        if (recipeIndex > 0 && Object.keys(recipe).length === 0) {
+            showToast(`Recipe ${recipeIndex + 1} needs at least one ingredient.`, 'error');
             return null;
         }
-        recipe[ingredientId] = (recipe[ingredientId] || 0) + quantity;
-        if (!Number.isSafeInteger(recipe[ingredientId])) {
-            showToast('Recipe ingredient total is too large.', 'error');
-            return null;
-        }
+        recipes.push(recipe);
     }
-    return recipe;
+    return recipes;
+}
+
+function renderRecipeGroups(listId, recipes = [{}]) {
+    const recipeList = document.getElementById(listId);
+    if (!recipeList) return;
+    recipeList.innerHTML = '';
+    (recipes.length ? recipes : [{}]).forEach((recipe) => addRecipeGroup(listId, recipe));
 }
 
 function openPotionEditor(id) {
@@ -818,12 +947,16 @@ function openPotionEditor(id) {
     document.getElementById('edit-pot-hidden').checked = Boolean(potion.hidden);
     document.getElementById('edit-pot-hide-recipe').checked = Boolean(potion.hideRecipe);
     document.getElementById('edit-pot-hide-codex').checked = Boolean(potion.hideFromCodex);
-    const recipeList = document.getElementById('edit-pot-recipe-ingredients');
-    recipeList.innerHTML = '';
-    Object.entries(potion.ingredients || {}).forEach(([ingredientId, quantity]) => {
-        addRecipeIngredientRow(recipeList.id, ingredientId, quantity);
-    });
+    renderRecipeGroups('edit-pot-recipe-ingredients', getPotionRecipes(potion));
     openModal('modal-edit-potion');
+}
+
+function openAddPotionEditor() {
+    const recipeList = document.getElementById('recipe-ingredients');
+    if (recipeList && !recipeList.querySelector('[data-recipe-group]')) {
+        renderRecipeGroups('recipe-ingredients');
+    }
+    openModal('modal-add-potion');
 }
 
 function openIngredientEditor(id) {
@@ -877,6 +1010,7 @@ export function renderBatchSelect() {
     const select = document.getElementById('batch-potion-select');
     if (!select) return;
 
+    const selectedPotionId = select.value;
     const placeholder = state.potionsLoadError
         ? 'Could not load potions'
         : state.potionsLoaded ? 'Select Potion...' : 'Loading potions...';
@@ -885,6 +1019,31 @@ export function renderBatchSelect() {
         sortEntriesByName(Object.entries(state.potions))
             .map(([id, p]) => `<option value="${escapeHTML(id)}">${escapeHTML(p.name)}</option>`)
             .join('');
+    if (state.potions[selectedPotionId]) select.value = selectedPotionId;
+    renderBatchRecipeSelect();
+}
+
+function renderBatchRecipeSelect() {
+    const potionSelect = document.getElementById('batch-potion-select');
+    const recipeSelect = document.getElementById('batch-recipe-select');
+    if (!potionSelect || !recipeSelect) return;
+
+    const selectedRecipeIndex = Number(recipeSelect.value);
+    const potion = state.potions[potionSelect.value];
+    if (!potion) {
+        recipeSelect.innerHTML = '<option value="">Choose a potion first</option>';
+        recipeSelect.disabled = true;
+        return;
+    }
+
+    const recipes = getPotionRecipes(potion);
+    recipeSelect.innerHTML = recipes.map((recipe, index) => {
+        const cost = calculateRecipeCost(recipe, state.ingredients);
+        const costText = cost === null ? 'cost unknown' : `${formatGold(cost)} max`;
+        return `<option value="${index}">Recipe ${index + 1} · ${costText}</option>`;
+    }).join('');
+    if (recipes[selectedRecipeIndex]) recipeSelect.value = String(selectedRecipeIndex);
+    recipeSelect.disabled = isBatchBrewing || recipes.length === 0;
 }
 
 export function renderBatchQueue() {
@@ -893,11 +1052,13 @@ export function renderBatchQueue() {
     const brewButton = document.getElementById('btn-brew-batch');
     const batchInputs = [
         document.getElementById('batch-potion-select'),
+        document.getElementById('batch-recipe-select'),
         document.getElementById('batch-qty'),
         document.getElementById('btn-add-batch')
     ];
     if (!queueDiv || !resultsDiv || !brewButton) return;
 
+    renderBatchRecipeSelect();
     batchInputs.forEach((input) => {
         if (input) input.disabled = isBatchBrewing;
     });
@@ -926,7 +1087,9 @@ export function renderBatchQueue() {
             summaryLines.push(`• Unknown potion (${item.id})`);
             return '';
         }
-        const recipe = Object.entries(p.ingredients || {});
+        const recipeIndex = item.recipeIndex || 0;
+        const recipes = getPotionRecipes(p);
+        const recipe = Object.entries(recipes[recipeIndex] || {});
         const lineSale = Number.isFinite(p.salePrice) ? p.salePrice * item.qty : 0;
         if (Number.isFinite(p.salePrice) && Number.isFinite(lineSale)) totalSale += lineSale;
         else saleKnown = false;
@@ -980,7 +1143,7 @@ export function renderBatchQueue() {
 
         return `
             <span class="inline-flex items-center gap-2 bg-zinc-900 border border-zinc-700 px-2.5 py-1 rounded text-xs">
-                <span>${item.qty}x ${escapeHTML(p.name)}</span>
+                <span>${item.qty}x ${escapeHTML(p.name)} · Recipe ${recipeIndex + 1}</span>
                 <button type="button" data-action="remove-batch" data-index="${index}" ${isBatchBrewing ? 'disabled' : ''} class="text-zinc-400 hover:text-red-400 disabled:opacity-50">✕</button>
             </span>
         `;
@@ -1188,14 +1351,33 @@ export function initUI() {
     });
     document.getElementById('btn-open-admin-page')?.addEventListener('click', openAdminPage);
     document.getElementById('btn-admin-back')?.addEventListener('click', () => tabStore.click());
-    document.getElementById('btn-open-add-potion')?.addEventListener('click', () => openModal('modal-add-potion'));
+    document.getElementById('btn-open-add-potion')?.addEventListener('click', openAddPotionEditor);
     document.getElementById('btn-open-add-ingredient')?.addEventListener('click', () => openModal('modal-add-ingredient'));
-    document.getElementById('btn-add-recipe-ingredient')?.addEventListener('click', () => addRecipeIngredientRow('recipe-ingredients'));
-    document.getElementById('btn-edit-add-recipe-ingredient')?.addEventListener('click', () => addRecipeIngredientRow('edit-pot-recipe-ingredients'));
     document.querySelectorAll('.recipe-ingredients-list').forEach((list) => list.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-action="remove-recipe-ingredient"]');
-        if (btn) btn.closest('[data-recipe-row]')?.remove();
+        const button = e.target.closest('[data-action]');
+        if (!button) return;
+        if (button.dataset.action === 'add-recipe-ingredient') {
+            addRecipeIngredientRow(button.closest('[data-recipe-group]'));
+        } else if (button.dataset.action === 'remove-recipe-ingredient') {
+            button.closest('[data-recipe-row]')?.remove();
+            renderRecipeIngredients();
+        } else if (button.dataset.action === 'remove-recipe-option') {
+            button.closest('[data-recipe-group]')?.remove();
+            updateRecipeGroupTitles(list);
+            renderRecipeIngredients();
+        }
     }));
+    document.querySelectorAll('.recipe-ingredients-list').forEach((list) => {
+        list.addEventListener('change', (e) => {
+            if (e.target.matches('.recipe-ingredient-select')) renderRecipeIngredients();
+        });
+        list.addEventListener('input', (e) => {
+            if (e.target.matches('[name="recipeQuantity"]')) updateRecipeEstimates(list);
+        });
+    });
+    document.querySelectorAll('[data-action="add-recipe-option"]').forEach((button) => {
+        button.addEventListener('click', () => addRecipeGroup(button.dataset.listId));
+    });
 
     document.getElementById('potion-inventory')?.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-action="edit-potion"]');
@@ -1464,9 +1646,11 @@ export function initUI() {
     document.getElementById('btn-add-batch')?.addEventListener('click', () => {
         if (isBatchBrewing) return;
         const potionId = document.getElementById('batch-potion-select')?.value;
+        const recipeIndex = Number(document.getElementById('batch-recipe-select')?.value);
         const qty = Number(document.getElementById('batch-qty')?.value);
-        if (!potionId || !Number.isSafeInteger(qty) || qty < 1) return;
-        addBatchItem(potionId, qty);
+        if (!potionId || !Number.isSafeInteger(recipeIndex) || recipeIndex < 0 ||
+            !Number.isSafeInteger(qty) || qty < 1) return;
+        addBatchItem(potionId, qty, recipeIndex);
         renderBatchQueue();
     });
 
@@ -1477,11 +1661,12 @@ export function initUI() {
         removeBatchItem(Number(btn.dataset.index));
         renderBatchQueue();
     });
+    document.getElementById('batch-potion-select')?.addEventListener('change', renderBatchRecipeSelect);
     document.getElementById('btn-brew-batch')?.addEventListener('click', async (e) => {
         const button = e.currentTarget;
         if (button.disabled || isBatchBrewing) return;
         isBatchBrewing = true;
-        const batch = state.batchQueue.map(({ id, qty }) => ({ id, qty }));
+        const batch = state.batchQueue.map(({ id, qty, recipeIndex = 0 }) => ({ id, qty, recipeIndex }));
         renderBatchQueue();
 
         try {
@@ -1499,8 +1684,8 @@ export function initUI() {
     // Admin database forms
     document.getElementById('admin-add-potion')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const recipe = collectRecipe('recipe-ingredients');
-        if (!recipe) return;
+        const recipes = collectRecipes('recipe-ingredients');
+        if (!recipes) return;
 
         try {
             await createPotion({
@@ -1508,14 +1693,14 @@ export function initUI() {
                 category: document.getElementById('add-pot-cat').value,
                 description: document.getElementById('add-pot-description').value,
                 salePrice: Number(document.getElementById('add-pot-price').value),
-                ingredients: recipe,
+                recipes,
                 hidden: document.getElementById('add-pot-hidden').checked,
                 hideRecipe: document.getElementById('add-pot-hide-recipe').checked,
                 hideFromCodex: document.getElementById('add-pot-hide-codex').checked
             });
             showToast('Potion added.', 'success');
             e.target.reset();
-            document.getElementById('recipe-ingredients').innerHTML = '';
+            renderRecipeGroups('recipe-ingredients');
             closeModal('modal-add-potion');
         } catch (err) {
             showToast(`Could not add potion: ${err.message}`, 'error');
@@ -1543,8 +1728,8 @@ export function initUI() {
 
     document.getElementById('admin-edit-potion')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const recipe = collectRecipe('edit-pot-recipe-ingredients');
-        if (!recipe) return;
+        const recipes = collectRecipes('edit-pot-recipe-ingredients');
+        if (!recipes) return;
 
         try {
             await updatePotion(document.getElementById('edit-pot-id').value, {
@@ -1552,7 +1737,7 @@ export function initUI() {
                 category: document.getElementById('edit-pot-cat').value,
                 description: document.getElementById('edit-pot-description').value,
                 salePrice: Number(document.getElementById('edit-pot-price').value),
-                ingredients: recipe,
+                recipes,
                 hidden: document.getElementById('edit-pot-hidden').checked,
                 hideRecipe: document.getElementById('edit-pot-hide-recipe').checked,
                 hideFromCodex: document.getElementById('edit-pot-hide-codex').checked

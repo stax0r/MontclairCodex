@@ -138,12 +138,14 @@ export function clearWeighingScale() {
     state.weighingScale = [];
 }
 
-export function addBatchItem(potionId, qty) {
-    const existing = state.batchQueue.find((item) => item.id === potionId);
+export function addBatchItem(potionId, qty, recipeIndex = 0) {
+    const existing = state.batchQueue.find((item) => (
+        item.id === potionId && (item.recipeIndex || 0) === recipeIndex
+    ));
     if (existing) {
         existing.qty += qty;
     } else {
-        state.batchQueue.push({ id: potionId, qty });
+        state.batchQueue.push({ id: potionId, qty, recipeIndex });
     }
 }
 

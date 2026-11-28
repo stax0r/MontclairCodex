@@ -12,6 +12,7 @@ import {
     remove,
     runTransaction
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+import { getPotionRecipes } from "./recipes.js";
 
 // ==========================================
 // FIREBASE AUTH
@@ -49,13 +50,21 @@ function validateQuantity(quantity) {
     }
 }
 
-function validatePotion({ salePrice, ingredients = {} }) {
+function validatePotion({ salePrice, recipes = [] }) {
     if (!Number.isFinite(salePrice) || salePrice < 0) {
         throw new Error('INVALID_PRICE');
     }
-    for (const quantity of Object.values(ingredients)) {
-        if (!Number.isSafeInteger(quantity) || quantity < 1) {
-            throw new Error('INVALID_RECIPE_QUANTITY');
+    if (!Array.isArray(recipes)) {
+        throw new Error('INVALID_RECIPE');
+    }
+    for (const recipe of recipes) {
+        if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) {
+            throw new Error('INVALID_RECIPE');
+        }
+        for (const quantity of Object.values(recipe)) {
+            if (!Number.isSafeInteger(quantity) || quantity < 1) {
+                throw new Error('INVALID_RECIPE_QUANTITY');
+            }
         }
     }
 }
@@ -66,11 +75,12 @@ export function createPotion({
     description,
     salePrice,
     ingredients = {},
+    recipes = [ingredients],
     hidden = false,
     hideRecipe = false,
     hideFromCodex = false
 }) {
-    validatePotion({ salePrice, ingredients });
+    validatePotion({ salePrice, recipes });
 
     const id = Date.now().toString();
     return set(ref(db, `potions/${id}`), {
@@ -78,7 +88,8 @@ export function createPotion({
         category: category || 'General',
         description: description?.trim() || null,
         salePrice,
-        ingredients,
+        ingredients: recipes[0] || {},
+        recipes: recipes.length > 1 ? recipes : null,
         hidden: Boolean(hidden),
         hideRecipe: Boolean(hideRecipe),
         hideFromCodex: Boolean(hideFromCodex)
@@ -91,17 +102,19 @@ export function updatePotion(id, {
     description,
     salePrice,
     ingredients = {},
+    recipes = [ingredients],
     hidden = false,
     hideRecipe = false,
     hideFromCodex = false
 }) {
-    validatePotion({ salePrice, ingredients });
+    validatePotion({ salePrice, recipes });
     return updateData(ref(db, `potions/${id}`), {
         name,
         category: category || 'General',
         description: description?.trim() || null,
         salePrice,
-        ingredients: Object.keys(ingredients).length ? ingredients : null,
+        ingredients: Object.keys(recipes[0] || {}).length ? recipes[0] : null,
+        recipes: recipes.length > 1 ? recipes : null,
         hidden: Boolean(hidden),
         hideRecipe: Boolean(hideRecipe),
         hideFromCodex: Boolean(hideFromCodex)
@@ -169,6 +182,11 @@ export function deleteIngredient(id, potions) {
         if (potion.ingredients && Object.prototype.hasOwnProperty.call(potion.ingredients, id)) {
             updates[`potions/${potionId}/ingredients/${id}`] = null;
         }
+        getPotionRecipes(potion).forEach((recipe, recipeIndex) => {
+            if (Object.prototype.hasOwnProperty.call(recipe || {}, id)) {
+                updates[`potions/${potionId}/recipes/${recipeIndex}/${id}`] = null;
+            }
+        });
     });
     return updateData(ref(db), updates);
 }
@@ -177,11 +195,15 @@ export async function brewBatch(batchQueue, potions) {
     if (batchQueue.length === 0) throw new Error('EMPTY_BATCH');
 
     const requiredIngredients = new Map();
-    batchQueue.forEach(({ id, qty }) => {
+    batchQueue.forEach(({ id, qty, recipeIndex = 0 }) => {
         if (!Number.isSafeInteger(qty) || qty < 1) throw new Error('INVALID_BATCH_QUANTITY');
         const potion = potions[id];
         if (!potion) throw new Error('POTION_NOT_FOUND');
-        const recipe = Object.entries(potion.ingredients || {});
+        const recipes = getPotionRecipes(potion);
+        if (!Number.isSafeInteger(recipeIndex) || recipeIndex < 0 || recipeIndex >= recipes.length) {
+            throw new Error('INVALID_RECIPE_INDEX');
+        }
+        const recipe = Object.entries(recipes[recipeIndex] || {});
         if (recipe.length === 0) throw new Error('MISSING_RECIPE');
 
         recipe.forEach(([ingredientId, quantity]) => {
