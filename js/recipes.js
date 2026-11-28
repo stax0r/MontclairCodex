@@ -1,5 +1,10 @@
 const POTION_INGREDIENT_PREFIX = 'potion:';
 
+function normalizeAmount(amount) {
+    if (!Number.isFinite(amount)) return amount;
+    return Number(amount.toFixed(12));
+}
+
 export function getPotionIngredientId(potionId) {
     return `${POTION_INGREDIENT_PREFIX}${potionId}`;
 }
@@ -30,7 +35,7 @@ export function calculateRecipeCost(recipe, ingredients, potions = {}, stack = n
     if (entries.length === 0) return null;
 
     for (const [ingredientId, quantity] of entries) {
-        if (!Number.isSafeInteger(quantity) || quantity < 1) return null;
+        if (!Number.isFinite(quantity) || quantity <= 0) return null;
 
         const potionId = getReferencedPotionId(ingredientId);
         const price = potionId
@@ -95,18 +100,18 @@ export function assertPotionRecipesAcyclic(potionId, potions, visiting = new Set
 }
 
 export function expandRecipeRequirements(recipe, ingredients, potions, quantity = 1, stack = new Set()) {
-    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    if (!Number.isFinite(quantity) || quantity <= 0) {
         throw new Error('INVALID_BATCH_QUANTITY');
     }
 
     const requiredIngredients = new Map();
     for (const [ingredientId, perPotion] of Object.entries(recipe || {})) {
-        if (!Number.isSafeInteger(perPotion) || perPotion < 1) {
+        if (!Number.isFinite(perPotion) || perPotion <= 0) {
             throw new Error('INVALID_RECIPE');
         }
 
-        const required = perPotion * quantity;
-        if (!Number.isSafeInteger(required)) throw new Error('INVALID_BATCH_QUANTITY');
+        const required = normalizeAmount(perPotion * quantity);
+        if (!Number.isFinite(required)) throw new Error('INVALID_BATCH_QUANTITY');
         const componentPotionId = getReferencedPotionId(ingredientId);
         if (componentPotionId) {
             if (stack.has(componentPotionId)) throw new Error('POTION_RECIPE_CYCLE');
@@ -129,15 +134,15 @@ export function expandRecipeRequirements(recipe, ingredients, potions, quantity 
                 nextStack
             );
             for (const [baseIngredientId, amount] of componentRequirements) {
-                const combined = (requiredIngredients.get(baseIngredientId) || 0) + amount;
-                if (!Number.isSafeInteger(combined)) throw new Error('INVALID_BATCH_QUANTITY');
+                const combined = normalizeAmount((requiredIngredients.get(baseIngredientId) || 0) + amount);
+                if (!Number.isFinite(combined)) throw new Error('INVALID_BATCH_QUANTITY');
                 requiredIngredients.set(baseIngredientId, combined);
             }
             continue;
         }
 
-        const combined = (requiredIngredients.get(ingredientId) || 0) + required;
-        if (!Number.isSafeInteger(combined)) throw new Error('INVALID_BATCH_QUANTITY');
+        const combined = normalizeAmount((requiredIngredients.get(ingredientId) || 0) + required);
+        if (!Number.isFinite(combined)) throw new Error('INVALID_BATCH_QUANTITY');
         requiredIngredients.set(ingredientId, combined);
     }
 

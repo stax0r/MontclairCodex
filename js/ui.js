@@ -556,8 +556,8 @@ export function renderStoreIngredients() {
     }
 
     const lowStockIngredients = sortEntriesByName(Object.entries(state.ingredients).filter(([, ingredient]) => {
-        const stock = Number.isSafeInteger(ingredient.stock) ? ingredient.stock : 0;
-        const threshold = Number.isSafeInteger(ingredient.restockThreshold) ? ingredient.restockThreshold : 0;
+        const stock = Number.isFinite(ingredient.stock) ? ingredient.stock : 0;
+        const threshold = Number.isFinite(ingredient.restockThreshold) ? ingredient.restockThreshold : 0;
         return stock < threshold || ingredient.alwaysBuying === true;
     }));
 
@@ -662,7 +662,7 @@ export function renderInventory() {
     Object.values(state.potions).forEach((potion) => {
         getPotionRecipes(potion).forEach((recipe) => {
             Object.entries(recipe || {}).forEach(([ingredientId, quantity]) => {
-                if (Number.isSafeInteger(quantity) && quantity > 0) usedIngredientIds.add(ingredientId);
+                if (Number.isFinite(quantity) && quantity > 0) usedIngredientIds.add(ingredientId);
             });
         });
     });
@@ -673,10 +673,10 @@ export function renderInventory() {
         const rightUnused = !usedIngredientIds.has(rightId);
         if (leftUnused !== rightUnused) return leftUnused ? 1 : -1;
 
-        const leftLowStock = (Number.isSafeInteger(leftIngredient.stock) ? leftIngredient.stock : 0) <
-            (Number.isSafeInteger(leftIngredient.restockThreshold) ? leftIngredient.restockThreshold : 0);
-        const rightLowStock = (Number.isSafeInteger(rightIngredient.stock) ? rightIngredient.stock : 0) <
-            (Number.isSafeInteger(rightIngredient.restockThreshold) ? rightIngredient.restockThreshold : 0);
+        const leftLowStock = (Number.isFinite(leftIngredient.stock) ? leftIngredient.stock : 0) <
+            (Number.isFinite(leftIngredient.restockThreshold) ? leftIngredient.restockThreshold : 0);
+        const rightLowStock = (Number.isFinite(rightIngredient.stock) ? rightIngredient.stock : 0) <
+            (Number.isFinite(rightIngredient.restockThreshold) ? rightIngredient.restockThreshold : 0);
         if (leftLowStock !== rightLowStock) return leftLowStock ? -1 : 1;
 
         return String(leftIngredient.name || '').localeCompare(String(rightIngredient.name || ''), undefined, { sensitivity: 'base' });
@@ -700,8 +700,8 @@ export function renderInventory() {
     if (adminLowStockStat) {
         adminLowStockStat.innerText = state.ingredientsLoaded
             ? ingredients.filter(([, ingredient]) => (
-                Number.isSafeInteger(ingredient.stock) &&
-                Number.isSafeInteger(ingredient.restockThreshold) &&
+                Number.isFinite(ingredient.stock) &&
+                Number.isFinite(ingredient.restockThreshold) &&
                 ingredient.stock < ingredient.restockThreshold
             )).length
             : '…';
@@ -737,8 +737,8 @@ export function renderInventory() {
 
     const ingredientStatus = getDataStatusMessage('ingredients', state.ingredientsLoaded, state.ingredientsLoadError);
     ingredientList.innerHTML = ingredientStatus || (filteredIngredients.length ? filteredIngredients.map(([id, ingredient]) => {
-        const stock = Number.isSafeInteger(ingredient.stock) ? ingredient.stock : 0;
-        const threshold = Number.isSafeInteger(ingredient.restockThreshold) ? ingredient.restockThreshold : 0;
+        const stock = Number.isFinite(ingredient.stock) ? ingredient.stock : 0;
+        const threshold = Number.isFinite(ingredient.restockThreshold) ? ingredient.restockThreshold : 0;
         const lowStock = stock < threshold;
         return `
         <div class="flex flex-col gap-3 rounded-lg border ${lowStock ? 'border-amber-800' : 'border-zinc-800'} bg-zinc-950 p-3 sm:flex-row sm:items-center">
@@ -751,7 +751,7 @@ export function renderInventory() {
                 <p class="text-xs text-zinc-500">${stock} units · ${renderIngredientPrice(ingredient.price, 'text-xs text-zinc-500')} · Threshold: ${threshold}</p>
             </div>
             <div class="flex items-center gap-2">
-                <input type="number" min="1" step="1" value="0" aria-label="Units to add to ${escapeHTML(ingredient.name)}" class="w-20 rounded border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-center">
+                <input type="number" min="0" step="any" value="0" aria-label="Units to add to ${escapeHTML(ingredient.name)}" class="w-20 rounded border border-zinc-800 bg-zinc-900 px-2 py-2 text-sm text-center">
                 <button type="button" data-action="add-ingredient-stock" data-id="${escapeHTML(id)}" class="rounded border border-green-800 bg-green-950 px-3 py-2 text-sm font-semibold text-green-300 hover:bg-green-900">Add stock</button>
                 <button type="button" data-action="edit-ingredient" data-id="${escapeHTML(id)}" aria-label="Edit ${escapeHTML(ingredient.name)}" title="Edit ingredient" class="text-lg rounded p-2 hover:bg-zinc-800">⚙️</button>
             </div>
@@ -864,7 +864,7 @@ function addRecipeIngredientRow(group, ingredientId = '', quantity = 1) {
         </div>
         <div>
             <label for="recipe-quantity-${rowId}" class="mb-1 block text-xs text-zinc-400">Units per potion</label>
-            <input id="recipe-quantity-${rowId}" name="recipeQuantity" type="number" min="1" step="1" value="1" required class="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm">
+            <input id="recipe-quantity-${rowId}" name="recipeQuantity" type="number" min="0" step="any" value="1" required class="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm">
         </div>
         <button type="button" data-action="remove-recipe-ingredient" aria-label="Remove ingredient from recipe" class="justify-self-end rounded-lg border border-zinc-700 px-3 py-2 text-zinc-400 hover:border-red-900 hover:text-red-300" title="Remove ingredient">Remove</button>
     `;
@@ -873,7 +873,7 @@ function addRecipeIngredientRow(group, ingredientId = '', quantity = 1) {
     renderRecipeIngredients();
     row.querySelector('.recipe-ingredient-select').value = ingredientId;
     row.querySelector('[name="recipeQuantity"]').value =
-        Number.isSafeInteger(quantity) && quantity > 0 ? quantity : '';
+        Number.isFinite(quantity) && quantity > 0 ? quantity : '';
     renderRecipeIngredients();
 }
 
@@ -885,7 +885,7 @@ function updateRecipeEstimates(recipeList) {
         group.querySelectorAll('[data-recipe-row]').forEach((row) => {
             const id = row.querySelector('.recipe-ingredient-select').value;
             const quantity = Number(row.querySelector('[name="recipeQuantity"]').value);
-            if (!id || !Number.isSafeInteger(quantity) || quantity < 1 || Object.prototype.hasOwnProperty.call(recipe, id)) {
+            if (!id || !Number.isFinite(quantity) || quantity <= 0 || Object.prototype.hasOwnProperty.call(recipe, id)) {
                 valid = false;
                 return;
             }
@@ -921,7 +921,7 @@ function showIngredientDetails(ingredientId) {
         if (potion.hideFromCodex || potion.hideRecipe) return [];
         return getPotionRecipes(potion).flatMap((recipe, recipeIndex) => {
             const quantity = recipe?.[ingredientId];
-            return Number.isSafeInteger(quantity) && quantity > 0
+            return Number.isFinite(quantity) && quantity > 0
                 ? [{ potion, recipeIndex, quantity }]
                 : [];
         });
@@ -981,8 +981,8 @@ function collectRecipes(listId) {
         for (const row of group.querySelectorAll('[data-recipe-row]')) {
             const ingredientId = row.querySelector('.recipe-ingredient-select').value;
             const quantity = Number(row.querySelector('[name="recipeQuantity"]').value);
-            if (!ingredientId || !Number.isSafeInteger(quantity) || quantity < 1) {
-                showToast('Choose an ingredient and enter a whole-number recipe amount.', 'error');
+            if (!ingredientId || !Number.isFinite(quantity) || quantity <= 0) {
+                showToast('Choose an ingredient and enter a positive recipe amount.', 'error');
                 return null;
             }
             if (Object.prototype.hasOwnProperty.call(recipe, ingredientId)) {
@@ -1040,8 +1040,8 @@ function openIngredientEditor(id) {
     document.getElementById('edit-ing-name').value = ingredient.name || '';
     document.getElementById('edit-ing-description').value = getIngredientDescription(ingredient);
     document.getElementById('edit-ing-price').value = ingredient.price ?? 0;
-    document.getElementById('edit-ing-stock').value = Number.isSafeInteger(ingredient.stock) ? ingredient.stock : 0;
-    document.getElementById('edit-ing-threshold').value = Number.isSafeInteger(ingredient.restockThreshold) ? ingredient.restockThreshold : 0;
+    document.getElementById('edit-ing-stock').value = Number.isFinite(ingredient.stock) ? ingredient.stock : 0;
+    document.getElementById('edit-ing-threshold').value = Number.isFinite(ingredient.restockThreshold) ? ingredient.restockThreshold : 0;
     document.getElementById('edit-ing-always-buying').checked = ingredient.alwaysBuying === true;
     openModal('modal-edit-ingredient');
 }
@@ -1183,7 +1183,7 @@ export function renderBatchQueue() {
                 lineRequirements.forEach((required, ingredientId) => {
                     if (!state.ingredients[ingredientId]) recipesValid = false;
                     const combined = (requiredIngredients.get(ingredientId) || 0) + required;
-                    if (!Number.isSafeInteger(combined)) {
+                    if (!Number.isFinite(combined)) {
                         recipesValid = false;
                         return;
                     }
@@ -1226,7 +1226,7 @@ export function renderBatchQueue() {
     const shortages = [];
     for (const [ingredientId, required] of requiredIngredients) {
         const ingredient = state.ingredients[ingredientId];
-        if (!ingredient || !Number.isSafeInteger(ingredient.stock) || ingredient.stock < required) {
+        if (!ingredient || !Number.isFinite(ingredient.stock) || ingredient.stock < required) {
             shortages.push(`${ingredient?.name || 'Unknown ingredient'} (${ingredient?.stock || 0}/${required})`);
         }
     }
@@ -1463,8 +1463,8 @@ export function initUI() {
         if (addStockButton) {
             const input = addStockButton.parentElement.querySelector('input[type="number"]');
             const quantity = Number(input.value);
-            if (!Number.isSafeInteger(quantity) || quantity < 1) {
-                showToast('Enter a whole quantity of at least 1.', 'error');
+            if (!Number.isFinite(quantity) || quantity <= 0) {
+                showToast('Enter a positive stock quantity.', 'error');
                 return;
             }
 

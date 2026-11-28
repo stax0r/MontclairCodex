@@ -49,9 +49,14 @@ export function subscribeIngredients(callback, onError) {
 }
 
 function validateQuantity(quantity) {
-    if (!Number.isSafeInteger(quantity) || quantity < 0) {
+    if (!Number.isFinite(quantity) || quantity < 0) {
         throw new Error('INVALID_QUANTITY');
     }
+}
+
+function normalizeAmount(amount) {
+    if (!Number.isFinite(amount)) return amount;
+    return Number(amount.toFixed(12));
 }
 
 function validatePotion({ salePrice, recipes = [] }) {
@@ -66,7 +71,7 @@ function validatePotion({ salePrice, recipes = [] }) {
             throw new Error('INVALID_RECIPE');
         }
         for (const quantity of Object.values(recipe)) {
-            if (!Number.isSafeInteger(quantity) || quantity < 1) {
+            if (!Number.isFinite(quantity) || quantity <= 0) {
                 throw new Error('INVALID_RECIPE_QUANTITY');
             }
         }
@@ -170,14 +175,14 @@ export function updateIngredient(id, { name, description = '', price, stock, res
 }
 
 export async function increaseIngredientStock(id, quantity) {
-    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    if (!Number.isFinite(quantity) || quantity <= 0) {
         throw new Error('INVALID_STOCK_INCREMENT');
     }
 
     const result = await runTransaction(ref(db, `ingredients/${id}/stock`), (stock) => {
-        if (!Number.isSafeInteger(stock) || stock < 0) return;
+        if (!Number.isFinite(stock) || stock < 0) return;
         const updatedStock = stock + quantity;
-        return Number.isSafeInteger(updatedStock) ? updatedStock : undefined;
+        return Number.isFinite(updatedStock) ? updatedStock : undefined;
     });
     if (!result.committed) {
         throw new Error('STOCK_UPDATE_ABORTED');
@@ -233,8 +238,8 @@ export async function brewBatch(batchQueue, potions, ingredientCatalog = {}) {
 
         const batchRequirements = expandRecipeRequirements(recipe, ingredientCatalog, potions, qty);
         for (const [ingredientId, quantity] of batchRequirements) {
-            const combined = (requiredIngredients.get(ingredientId) || 0) + quantity;
-            if (!Number.isSafeInteger(combined)) throw new Error('INVALID_BATCH_QUANTITY');
+            const combined = normalizeAmount((requiredIngredients.get(ingredientId) || 0) + quantity);
+            if (!Number.isFinite(combined)) throw new Error('INVALID_BATCH_QUANTITY');
             requiredIngredients.set(ingredientId, combined);
         }
     });
@@ -243,14 +248,14 @@ export async function brewBatch(batchQueue, potions, ingredientCatalog = {}) {
         if (!ingredients) return;
         for (const [ingredientId, quantity] of requiredIngredients) {
             const ingredient = ingredients[ingredientId];
-            if (!ingredient || !Number.isSafeInteger(ingredient.stock) || ingredient.stock < quantity) return;
+            if (!ingredient || !Number.isFinite(ingredient.stock) || ingredient.stock < quantity) return;
         }
 
         const updatedIngredients = { ...ingredients };
         for (const [ingredientId, quantity] of requiredIngredients) {
             updatedIngredients[ingredientId] = {
                 ...ingredients[ingredientId],
-                stock: ingredients[ingredientId].stock - quantity
+                stock: normalizeAmount(ingredients[ingredientId].stock - quantity)
             };
         }
         return updatedIngredients;

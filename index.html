@@ -339,9 +339,9 @@
                 <label for="add-ing-price" class="block text-xs text-zinc-400">Maximum fair price (gold per unit)</label>
                 <input type="number" id="add-ing-price" name="price" min="0" step="any" value="0" required class="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-sm">
                 <label for="add-ing-stock" class="block text-xs text-zinc-400">Starting stock (whole units)</label>
-                <input type="number" id="add-ing-stock" name="stock" min="0" step="1" value="0" required class="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-sm">
+                <input type="number" id="add-ing-stock" name="stock" min="0" step="any" value="0" required class="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-sm">
                 <label for="add-ing-threshold" class="block text-xs text-zinc-400">Low-stock threshold (whole units)</label>
-                <input type="number" id="add-ing-threshold" name="restockThreshold" min="0" step="1" value="0" required class="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-sm">
+                <input type="number" id="add-ing-threshold" name="restockThreshold" min="0" step="any" value="0" required class="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-sm">
                 <label class="flex items-center gap-2 text-sm text-zinc-300">
                     <input type="checkbox" id="add-ing-always-buying" name="alwaysBuying" class="accent-purple-600">
                     <span>Always buying</span>
@@ -411,9 +411,9 @@
                 <label for="edit-ing-price" class="block text-xs text-zinc-400">Maximum fair price (gold per unit)</label>
                 <input type="number" id="edit-ing-price" name="price" min="0" step="any" required class="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-sm">
                 <label for="edit-ing-stock" class="block text-xs text-zinc-400">Available stock (whole units)</label>
-                <input type="number" id="edit-ing-stock" name="stock" min="0" step="1" required class="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-sm">
+                <input type="number" id="edit-ing-stock" name="stock" min="0" step="any" required class="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-sm">
                 <label for="edit-ing-threshold" class="block text-xs text-zinc-400">Low-stock threshold (whole units)</label>
-                <input type="number" id="edit-ing-threshold" name="restockThreshold" min="0" step="1" required class="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-sm">
+                <input type="number" id="edit-ing-threshold" name="restockThreshold" min="0" step="any" required class="w-full bg-zinc-950 border border-zinc-800 rounded px-3 py-2 text-sm">
                 <label class="flex items-center gap-2 text-sm text-zinc-300">
                     <input type="checkbox" id="edit-ing-always-buying" name="alwaysBuying" class="accent-purple-600">
                     <span>Always buying</span>
