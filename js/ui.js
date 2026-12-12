@@ -530,9 +530,9 @@ export function renderPriceList() {
     priceList.innerHTML = ings.map((ingredient) => `
         <article class="ingredient-card">
             <div class="ingredient-card__main">
-                <div class="ingredient-card__heading-row">
+                <div class="ingredient-card__heading-row${ingredient.crafted ? ' ingredient-card__heading-row--crafted' : ''}">
                     <h3 class="ingredient-card__title">${escapeHTML(ingredient.name)}</h3>
-                    ${ingredient.crafted ? '<span class="ingredient-card__tag">Crafted potion</span>' : ''}
+                    ${ingredient.crafted ? '<span class="ingredient-card__tag ingredient-card__tag--crafted">Craftted</span>' : ''}
                     ${ingredient.price}
                 </div>
                 <p class="ingredient-card__description">${escapeHTML(ingredient.description)}</p>
